@@ -127,10 +127,20 @@ def load(mode: str = "live", as_of: str | None = None, verbose: bool = True) -> 
             f"{sklearn.__version__}. Install the pinned versions with `pip install -r requirements.txt` "
             f"(this needs Python 3.10-3.13).") from e
     now = h["demand_mw"].last_valid_index()
+    if not as_of and status.startswith("replay (live refresh failed"):
+        # No live data (no EIA key or no internet): replay 10:00 Texas time three days before the end of the
+        # saved data, so the saved weather still covers the next days and every tool has something to show.
+        why = status[len("replay (live refresh failed: "):-1]
+        as_of = (pd.Timestamp(now).tz_convert(TZ).normalize() - pd.Timedelta(days=3)
+                 + pd.Timedelta(hours=10)).strftime("%Y-%m-%d %H:%M")
+    else:
+        why = None
     if as_of:
         now = pd.Timestamp(as_of).tz_localize(TZ).tz_convert("UTC") if pd.Timestamp(as_of).tzinfo is None \
             else pd.Timestamp(as_of).tz_convert("UTC")
         status = f"replay as of {pd.Timestamp(now).tz_convert(TZ):%Y-%m-%d %H:%M} Texas time"
+        if why:
+            status += f" (live data unavailable: {why})"
     STATE.update(h=h, gbm=gbm, now=now, status=status, weather_fc=weather_fc)
     if verbose:
         print(f"GridWatch data ready: {status}; latest demand hour used = {pd.Timestamp(now).tz_convert(TZ):%Y-%m-%d %H:%M} CT")
