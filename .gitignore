@@ -1,0 +1,12 @@
+# secrets
+.env
+eia_api_key.txt
+.eia_api_key
+.eia_api_key.txt
+# local environment and generated files
+.venv/
+__pycache__/
+*.pyc
+charts/
+.ipynb_checkpoints/
+.DS_Store

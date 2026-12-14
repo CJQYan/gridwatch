@@ -1,0 +1,16 @@
+{
+  "trained_through": "2025-12-31",
+  "origin_hour_local": 10,
+  "latest_level_mw": 58218.4936295414,
+  "record_peak_mw": 91075.0,
+  "record_peak_time_local": "2026-07-22 18:00:00",
+  "test_mape": {
+    "ERCOT day-ahead": 1.707,
+    "Gradient boosting": 2.173,
+    "Chronos-2 + temperature": 2.431,
+    "Weather regression": 3.049,
+    "Chronos-2 (no covariates)": 4.095,
+    "Seasonal naive": 7.713
+  },
+  "chronos_available": true
+}
