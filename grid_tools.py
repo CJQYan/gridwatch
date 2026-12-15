@@ -113,7 +113,9 @@ def _md_table(df, floatfmt="{:,.1f}"):
 # ----------------------------------------------------------------------------- data
 def load(mode: str = "live", as_of: str | None = None, verbose: bool = True) -> dict:
     """Load saved data + models; optionally refresh with live EIA/Open-Meteo data. Sets the current 'now'."""
-    src = DATA / "ercot_hourly.csv.gz" if (DATA / "ercot_hourly.csv.gz").exists() else DATA / "ercot_hourly.csv"
+    # notebook 2 saves the hourly data with the zone-weighted temperature as ercot_hourly_zone_weighted.csv.gz
+    names = ("ercot_hourly_zone_weighted.csv.gz", "ercot_hourly.csv.gz", "ercot_hourly.csv")
+    src = next((DATA / n for n in names if (DATA / n).exists()), DATA / names[-1])
     h = pd.read_csv(src, dtype={"event": str}, low_memory=False)
     h["time_utc"] = pd.to_datetime(h["time_utc"], utc=True)
     h = h.set_index("time_utc").sort_index()
