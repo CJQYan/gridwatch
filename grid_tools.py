@@ -780,7 +780,8 @@ def _early_demand(first_saved: pd.Timestamp) -> tuple[pd.Series, str]:
             return pd.Series(dtype=float), f"could not download EIA's {year} {half.replace('_', '–')} file ({str(e)[:60]})"
         df = df[df["Balancing Authority"] == BA]
         col = "Demand (MW) (Adjusted)" if df.get("Demand (MW) (Adjusted)", pd.Series(dtype=float)).notna().any() else "Demand (MW)"
-        t = pd.to_datetime(df["UTC Time at End of Hour"], format="%m/%d/%Y %I:%M:%S %p", utc=True) - pd.Timedelta(hours=1)
+        # labelled by the end of the hour, like EIA's API data (ERCOT's 2018 peak then falls at 17:00, as ERCOT reports)
+        t = pd.to_datetime(df["UTC Time at End of Hour"], format="%m/%d/%Y %I:%M:%S %p", utc=True)
         parts.append(pd.Series(pd.to_numeric(df[col], errors="coerce").to_numpy(), index=t, name="demand_mw"))
     s = pd.concat(parts)
     s = s[~s.index.duplicated()].sort_index()
