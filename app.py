@@ -327,15 +327,6 @@ def reload_data(mode, as_of):
     return gt.status()
 
 
-EXAMPLES = [
-    "What's happening on the Texas grid right now?",
-    "Forecast demand for the next 3 days. Will any day come close to the record?",
-    "Did GridWatch beat ERCOT's own forecast over the past week?",
-    "If it's 5°F hotter than forecast, how much does the peak rise?",
-    "When should I charge my EV in the next 24 hours to use the most wind and solar?",
-    "How accurate were the models on hot summer afternoons in the 2026 backtest?",
-]
-
 def _charts_update(charts):
     """Show the answer's charts in preview mode: one large chart, thumbnails below."""
     try:
@@ -368,7 +359,6 @@ with gr.Blocks(title="GridWatch — Texas grid AI") as demo:
             gr.Markdown("⚠️ Chat agent disabled: set **OPENAI_API_KEY** to enable it. The Dashboard tab still works.")
         chat = _chatbot(height=560, label="GridWatch agent")
         box = gr.Textbox(placeholder="e.g. Will Texas set a demand record this week?", label="Your question")
-        gr.Examples(EXAMPLES, inputs=box)
         gallery = _gallery(label="Charts from this answer", height=520, columns=1)
         gr.Markdown("_See the **Agent steps** tab for how the agent reached its answer._")
 
