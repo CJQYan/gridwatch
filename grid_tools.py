@@ -758,35 +758,33 @@ def _clean_demand(d: pd.Series) -> pd.Series:
 
 
 def _early_demand(first_saved: pd.Timestamp) -> tuple[pd.Series, str]:
-    """ERCOT hourly demand from July 2015 (the start of EIA-930) up to the saved data, cached after one EIA pull."""
+    """ERCOT hourly demand from July 2015 (the start of EIA-930) to the saved data. EIA's API serves hourly data only
+    from 2019, so earlier years come from EIA's public six-month files (no key needed), cached after one download."""
     cache = DATA / EARLY_CACHE
     if cache.exists():
         s = pd.read_csv(cache, index_col=0)["demand_mw"]
         s.index = pd.to_datetime(s.index, utc=True)
-        return s, ""
-    key = _eia_key()
-    if not key:
-        return pd.Series(dtype=float), "years before 2019 need an EIA API key (EIA_API_KEY) to download"
-    rows, offset = [], 0
-    end = (first_saved - pd.Timedelta(hours=1)).strftime("%Y-%m-%dT%H")
-    try:
-        while True:
-            params = [("api_key", key), ("frequency", "hourly"), ("data[0]", "value"), ("facets[respondent][]", BA),
-                      ("facets[type][]", "D"), ("start", "2015-07-01T00"), ("end", end),
-                      ("sort[0][column]", "period"), ("sort[0][direction]", "asc"), ("offset", offset), ("length", 5000)]
-            resp = _get_json("https://api.eia.gov/v2/electricity/rto/region-data/data/", params)["response"]
-            rows += resp.get("data", [])
-            offset += 5000
-            if not resp.get("data") or offset >= int(resp.get("total", 0)):
-                break
-    except Exception as e:
-        return pd.Series(dtype=float), f"could not download years before 2019 from EIA ({str(e)[:60]})"
-    df = pd.DataFrame(rows)
-    if df.empty:
-        return pd.Series(dtype=float), "EIA returned no data before 2019"
-    s = pd.Series(pd.to_numeric(df["value"], errors="coerce").to_numpy(),
-                  index=pd.to_datetime(df["period"], format="%Y-%m-%dT%H", utc=True), name="demand_mw")
+        if len(s) and s.index.min() <= pd.Timestamp("2015-07-02", tz="UTC"):
+            return s, ""
+    import io
+    keep = ("Balancing Authority", "UTC Time at End of Hour", "Demand (MW)", "Demand (MW) (Adjusted)")
+    parts = []
+    for year, half in [(2015, "Jul_Dec"), (2016, "Jan_Jun"), (2016, "Jul_Dec"), (2017, "Jan_Jun"),
+                       (2017, "Jul_Dec"), (2018, "Jan_Jun"), (2018, "Jul_Dec")]:
+        url = f"https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_{year}_{half}.csv"
+        try:
+            r = requests.get(url, timeout=180)
+            r.raise_for_status()
+            df = pd.read_csv(io.BytesIO(r.content), usecols=lambda c: c in keep, thousands=",", low_memory=False)
+        except Exception as e:
+            return pd.Series(dtype=float), f"could not download EIA's {year} {half.replace('_', '–')} file ({str(e)[:60]})"
+        df = df[df["Balancing Authority"] == BA]
+        col = "Demand (MW) (Adjusted)" if df.get("Demand (MW) (Adjusted)", pd.Series(dtype=float)).notna().any() else "Demand (MW)"
+        t = pd.to_datetime(df["UTC Time at End of Hour"], format="%m/%d/%Y %I:%M:%S %p", utc=True) - pd.Timedelta(hours=1)
+        parts.append(pd.Series(pd.to_numeric(df[col], errors="coerce").to_numpy(), index=t, name="demand_mw"))
+    s = pd.concat(parts)
     s = s[~s.index.duplicated()].sort_index()
+    s = s[s.index < first_saved]
     try:
         s.to_frame().to_csv(cache)
     except OSError:
@@ -825,6 +823,7 @@ def demand_history(start_year: int = 2015, end_year: int = 0) -> str:
                    "peak date": f"{peak_t:%b %d} {peak_t:%H:%M}", "coverage": coverage,
                    "period": "" if coverage >= 0.97 else f"{first:%b %d}–{last:%b %d}"}
     t = pd.DataFrame.from_dict(rows, orient="index")
+    t = t[t["coverage"] >= 0.05]   # drop slivers, such as the first hours of a year before the data start
     # growth on average hourly demand, so missing hours and leap years do not distort it;
     # only between years that each cover at least 90% of their hours
     full = t["coverage"] >= 0.9

@@ -158,8 +158,8 @@ if HAVE_SMOLAGENTS:
     def demand_history(start_year: int, end_year: int) -> str:
         """Past ERCOT electricity use by year: total use (TWh), average and peak demand (GW), the date of each
         year's peak, and growth over the previous year, with a chart. Use it for any question about historical
-        demand, annual usage or load growth. Data: saved EIA hourly demand from 2019; earlier years (EIA's data
-        start in July 2015) are downloaded from EIA when an EIA key is set.
+        demand, annual usage or load growth. Data: EIA hourly demand from July 2015 (when EIA's ERCOT data
+        start) to the latest hour.
 
         Args:
             start_year: first year, 2015 or later.
