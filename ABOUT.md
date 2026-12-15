@@ -29,6 +29,7 @@ These model scores use observed temperatures. With the weather forecasts that re
 | `generation_mix` | What's powering Texas (gas, wind, solar…) |
 | `best_time_to_charge` | Cleanest hours for EV charging |
 | `backtest` | Model accuracy on the 2026 test, filtered by month, temperature or hour |
+| `demand_history` | Electricity use by year since July 2015: total TWh, average and peak GW, growth over the year before |
 
 **Data:** U.S. EIA Hourly Electric Grid Monitor (Form EIA-930) via the EIA API; Open-Meteo historical and forecast weather.
 

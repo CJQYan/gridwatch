@@ -154,8 +154,21 @@ if HAVE_SMOLAGENTS:
         """
         return gt.backtest(month, min_temp_f, hour_from, hour_to)
 
+    @tool
+    def demand_history(start_year: int, end_year: int) -> str:
+        """Past ERCOT electricity use by year: total use (TWh), average and peak demand (GW), the date of each
+        year's peak, and growth over the previous year, with a chart. Use it for any question about historical
+        demand, annual usage or load growth. Data: saved EIA hourly demand from 2019; earlier years (EIA's data
+        start in July 2015) are downloaded from EIA when an EIA key is set.
+
+        Args:
+            start_year: first year, 2015 or later.
+            end_year: last year, or 0 for the current year.
+        """
+        return gt.demand_history(start_year, end_year)
+
     AGENT_TOOLS = [grid_status, ercot_forecast, forecast_demand, beat_the_operator, heatwave_scenario, peak_risk,
-                   generation_mix, best_time_to_charge, backtest]
+                   generation_mix, best_time_to_charge, backtest, demand_history]
 
 INSTRUCTIONS = (
     "You are GridWatch, an assistant for the Texas (ERCOT) electricity grid. Always answer by calling the tools; "
@@ -166,7 +179,7 @@ INSTRUCTIONS = (
     "AVAILABLE or MISSING, then call forecast_demand with the same days and hours, and say clearly which numbers "
     "are ERCOT's and which are GridWatch's own forecast. If the user asks for GridWatch's forecast or its range, "
     "call forecast_demand directly. For particular hours, pass hour_from and hour_to (Texas local time) and quote "
-    "the hourly rows, not the daily peak. If a tool's output contains an EXTREME WEATHER WARNING or CAUTION, "
+    "the hourly rows, not the daily peak. For past demand, annual usage or growth by year, call demand_history. If a tool's output contains an EXTREME WEATHER WARNING or CAUTION, "
     "always tell the user in plain words that the temperatures are beyond (or at the edge of) what GridWatch was "
     "trained on and that its forecast is probably too low there. "
     "The final answer is a short string: start with a direct one-sentence answer "

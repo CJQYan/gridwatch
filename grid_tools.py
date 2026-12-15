@@ -744,3 +744,122 @@ def backtest(month: int = 0, min_temp_f: float = -100.0, hour_from: int = 0, hou
     if min_temp_f > -100: desc.append(f"temperature ≥ {min_temp_f:.0f} °F")
     if hour_from or hour_to != 23: desc.append(f"hours {hour_from}–{hour_to}")
     return f"2026 day-ahead backtest ({', '.join(desc) or 'all hours'}; {len(q):,} hours):\n" + _md_table(t, "{:.2f}")
+
+
+# ----------------------------------------------------------------------------- history
+EARLY_CACHE = "ercot_demand_eia_2015_2018.csv.gz"   # EIA hourly demand before the saved data starts
+
+
+def _clean_demand(d: pd.Series) -> pd.Series:
+    """Same rule as notebook 1: drop readings at or below zero or outside 50–160% of the 7-day median."""
+    d = d.where(d > 0)
+    med = d.rolling("7D", min_periods=24).median()
+    return d.where((d >= 0.5 * med) & (d <= 1.6 * med) | med.isna())
+
+
+def _early_demand(first_saved: pd.Timestamp) -> tuple[pd.Series, str]:
+    """ERCOT hourly demand from July 2015 (the start of EIA-930) up to the saved data, cached after one EIA pull."""
+    cache = DATA / EARLY_CACHE
+    if cache.exists():
+        s = pd.read_csv(cache, index_col=0)["demand_mw"]
+        s.index = pd.to_datetime(s.index, utc=True)
+        return s, ""
+    key = _eia_key()
+    if not key:
+        return pd.Series(dtype=float), "years before 2019 need an EIA API key (EIA_API_KEY) to download"
+    rows, offset = [], 0
+    end = (first_saved - pd.Timedelta(hours=1)).strftime("%Y-%m-%dT%H")
+    try:
+        while True:
+            params = [("api_key", key), ("frequency", "hourly"), ("data[0]", "value"), ("facets[respondent][]", BA),
+                      ("facets[type][]", "D"), ("start", "2015-07-01T00"), ("end", end),
+                      ("sort[0][column]", "period"), ("sort[0][direction]", "asc"), ("offset", offset), ("length", 5000)]
+            resp = _get_json("https://api.eia.gov/v2/electricity/rto/region-data/data/", params)["response"]
+            rows += resp.get("data", [])
+            offset += 5000
+            if not resp.get("data") or offset >= int(resp.get("total", 0)):
+                break
+    except Exception as e:
+        return pd.Series(dtype=float), f"could not download years before 2019 from EIA ({str(e)[:60]})"
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return pd.Series(dtype=float), "EIA returned no data before 2019"
+    s = pd.Series(pd.to_numeric(df["value"], errors="coerce").to_numpy(),
+                  index=pd.to_datetime(df["period"], format="%Y-%m-%dT%H", utc=True), name="demand_mw")
+    s = s[~s.index.duplicated()].sort_index()
+    try:
+        s.to_frame().to_csv(cache)
+    except OSError:
+        pass
+    return s, ""
+
+
+def demand_history(start_year: int = 2015, end_year: int = 0) -> str:
+    """ERCOT electricity use by year: total TWh, average and peak GW, and growth over the year before."""
+    S = _ensure(); h, now = S["h"], S["now"]
+    now_year = pd.Timestamp(now).tz_convert(TZ).year
+    end_year = now_year if not end_year or int(end_year) > now_year else int(end_year)
+    start_year = int(min(max(int(start_year or 2015), 2015), end_year))
+    saved = h["demand_mw"].loc[:now].dropna()
+    notes = []
+    d = saved
+    if start_year < saved.index.min().tz_convert(TZ).year or start_year <= 2018:
+        early, why = _early_demand(saved.index.min())
+        if why:
+            notes.append(why)
+        if len(early):
+            d = pd.concat([early[early.index < saved.index.min()], saved]).sort_index()
+    d = _clean_demand(d.astype(float)).dropna()
+    loc_year = d.index.tz_convert(TZ).year
+    d = d[(loc_year >= start_year) & (loc_year <= end_year)]
+    if d.empty:
+        return "No demand data for those years. " + "; ".join(notes)
+    years = d.index.tz_convert(TZ).year
+    rows = {}
+    for y, s in d.groupby(years):
+        hours_in_year = (pd.Timestamp(f"{y + 1}-01-01", tz=TZ) - pd.Timestamp(f"{y}-01-01", tz=TZ)) / pd.Timedelta(hours=1)
+        coverage = len(s) / hours_in_year
+        peak_t = s.idxmax().tz_convert(TZ)
+        first, last = s.index.min().tz_convert(TZ), s.index.max().tz_convert(TZ)
+        rows[y] = {"total TWh": s.sum() / 1e6, "average GW": s.mean() / 1000, "peak GW": s.max() / 1000,
+                   "peak date": f"{peak_t:%b %d} {peak_t:%H:%M}", "coverage": coverage,
+                   "period": "" if coverage >= 0.97 else f"{first:%b %d}–{last:%b %d}"}
+    t = pd.DataFrame.from_dict(rows, orient="index")
+    # growth on average hourly demand, so missing hours and leap years do not distort it;
+    # only between years that each cover at least 90% of their hours
+    full = t["coverage"] >= 0.9
+    prev = t["average GW"].shift(1)
+    t["growth vs prior year %"] = np.where(full & full.shift(1, fill_value=False), (t["average GW"] / prev - 1) * 100, np.nan)
+    show = pd.DataFrame({
+        "total TWh": [f"{v:,.1f}" + (" (partial)" if p else "") for v, p in zip(t["total TWh"], t["period"])],
+        "average GW": t["average GW"].round(1), "peak GW": t["peak GW"].round(1), "peak (CT)": t["peak date"],
+        "growth vs prior year %": t["growth vs prior year %"].round(1),
+        "data covers": [p or "full year" for p in t["period"]]}, index=t.index)
+    show.index.name = "year"
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    colors = ["#2166ac" if c >= 0.9 else "#9ecae1" for c in t["coverage"]]
+    ax.bar(t.index.astype(str), t["average GW"], color=colors)
+    for x, (v, g) in enumerate(zip(t["average GW"], t["growth vs prior year %"])):
+        ax.text(x, v + 0.4, f"{v:.1f}" + ("" if np.isnan(g) else f"\n{g:+.1f}%"), ha="center", va="bottom", fontsize=8)
+    ax.set_ylabel("average demand, GW"); ax.set_ylim(0, t["average GW"].max() * 1.2)
+    _style(ax, "ERCOT average demand by year (light bars = partial year)")
+    _save_chart(fig, "demand_history")
+
+    g = t["growth vs prior year %"].dropna()
+    lines = [f"ERCOT electricity use by year, {t.index.min()}–{t.index.max()} (Texas time; EIA hourly demand"
+             + (", years before 2019 downloaded from EIA" if t.index.min() < 2019 else "") + ")."]
+    if len(g):
+        full_years = t[t["coverage"] >= 0.97]
+        if len(full_years) >= 2:
+            y0, y1 = full_years.index.min(), full_years.index.max()
+            cagr = ((full_years.loc[y1, "average GW"] / full_years.loc[y0, "average GW"]) ** (1 / (y1 - y0)) - 1) * 100
+            lines.append(f"Average demand grew {cagr:.1f}% a year from {y0} to {y1} "
+                         f"({full_years.loc[y0, 'average GW']:.1f} → {full_years.loc[y1, 'average GW']:.1f} GW).")
+    lines.append(_md_table(show))
+    lines.append("Growth compares average hourly demand, so missing hours and leap years don't distort it; it is left "
+                 "blank when either year has less than 90% of its hours (EIA's ERCOT data start in July 2015, and the "
+                 "latest year runs only to the latest data). Totals marked partial cover only part of the year.")
+    if notes:
+        lines.append("Note: " + "; ".join(notes) + ".")
+    return "\n".join(lines)
