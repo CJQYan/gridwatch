@@ -74,7 +74,7 @@ With Anaconda: `conda create -n gridwatch python=3.12`, `conda activate gridwatc
 | Weather regression | 3.07% | 3.98% |
 | Best blend with ERCOT | 1.49% (p < 0.001) | 1.67% (p = 0.13, not significant) |
 
-ERCOT's own forecast stays the most accurate. About two-fifths of its lead over GridWatch comes from better weather information. With real weather forecasts, gradient boosting and Chronos-2 are statistically tied (each better on about half of the days).
+ERCOT's own forecast stays the most accurate. Better weather information explains at most about two-fifths of its lead over GridWatch: even with perfect weather, GridWatch would still trail by 0.46 points. With real weather forecasts, gradient boosting and Chronos-2 are statistically tied (each better on about half of the days).
 
 ## Files
 
