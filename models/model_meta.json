@@ -6,11 +6,130 @@
   "record_peak_time_local": "2026-07-22 18:00:00",
   "test_mape": {
     "ERCOT day-ahead": 1.707,
-    "Gradient boosting": 2.173,
-    "Chronos-2 + temperature": 2.431,
-    "Weather regression": 3.049,
+    "Gradient boosting": 2.174,
+    "Chronos-2 + temperature": 2.484,
+    "Weather regression": 3.069,
     "Chronos-2 (no covariates)": 4.095,
     "Seasonal naive": 7.713
   },
-  "chronos_available": true
+  "chronos_available": true,
+  "zone_points": {
+    "Coast": [
+      "Houston"
+    ],
+    "North Central": [
+      "Dallas"
+    ],
+    "South Central": [
+      "Austin",
+      "San Antonio"
+    ],
+    "Southern": [
+      "Corpus Christi"
+    ],
+    "Far West": [
+      "Midland"
+    ],
+    "West": [
+      "Abilene"
+    ],
+    "North": [
+      "Wichita Falls"
+    ],
+    "East": [
+      "Tyler"
+    ]
+  },
+  "zone_weights": {
+    "2019": {
+      "Coast": 0.2815,
+      "North Central": 0.3033,
+      "South Central": 0.1592,
+      "Southern": 0.0802,
+      "Far West": 0.0849,
+      "West": 0.0317,
+      "North": 0.0217,
+      "East": 0.0375
+    },
+    "2020": {
+      "Coast": 0.2815,
+      "North Central": 0.3033,
+      "South Central": 0.1592,
+      "Southern": 0.0802,
+      "Far West": 0.0849,
+      "West": 0.0317,
+      "North": 0.0217,
+      "East": 0.0375
+    },
+    "2021": {
+      "Coast": 0.2815,
+      "North Central": 0.3033,
+      "South Central": 0.1592,
+      "Southern": 0.0802,
+      "Far West": 0.0849,
+      "West": 0.0317,
+      "North": 0.0217,
+      "East": 0.0375
+    },
+    "2022": {
+      "Coast": 0.2822,
+      "North Central": 0.2988,
+      "South Central": 0.1599,
+      "Southern": 0.0802,
+      "Far West": 0.0873,
+      "West": 0.0304,
+      "North": 0.0238,
+      "East": 0.0375
+    },
+    "2023": {
+      "Coast": 0.2661,
+      "North Central": 0.2987,
+      "South Central": 0.1662,
+      "Southern": 0.0797,
+      "Far West": 0.0963,
+      "West": 0.0299,
+      "North": 0.026,
+      "East": 0.0371
+    },
+    "2024": {
+      "Coast": 0.2657,
+      "North Central": 0.2846,
+      "South Central": 0.165,
+      "Southern": 0.0792,
+      "Far West": 0.1143,
+      "West": 0.0284,
+      "North": 0.0269,
+      "East": 0.0357
+    },
+    "2025": {
+      "Coast": 0.2601,
+      "North Central": 0.2798,
+      "South Central": 0.1615,
+      "Southern": 0.0789,
+      "Far West": 0.1281,
+      "West": 0.0255,
+      "North": 0.0316,
+      "East": 0.0345
+    },
+    "2026": {
+      "Coast": 0.2571,
+      "North Central": 0.2749,
+      "South Central": 0.1612,
+      "Southern": 0.0796,
+      "Far West": 0.1346,
+      "West": 0.0256,
+      "North": 0.0344,
+      "East": 0.0326
+    },
+    "2027": {
+      "Coast": 0.2531,
+      "North Central": 0.2803,
+      "South Central": 0.1618,
+      "Southern": 0.0814,
+      "Far West": 0.1286,
+      "West": 0.031,
+      "North": 0.0313,
+      "East": 0.0325
+    }
+  }
 }

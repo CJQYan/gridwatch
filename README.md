@@ -16,7 +16,7 @@ This repository holds **GridWatch ⚡**, the app built from the project. You ask
 - **ERCOT first, GridWatch as fallback:** for future demand, the agent first checks ERCOT's official forecast live from EIA, then uses GridWatch's own model for any hours ERCOT has not published yet. It labels which numbers are whose.
 - **Agent steps:** shows what the agent wrote before each action, the code it ran, what the tools returned, and the time and tokens used.
 - **Dashboard:** the same tools behind buttons and sliders. It needs no AI key.
-- **Extreme-weather warnings:** the model cannot extrapolate beyond the temperatures it was trained on (about 8–104 °F, load-weighted), so the app warns when a forecast or scenario goes there.
+- **Extreme-weather warnings:** the model cannot extrapolate beyond the temperatures it was trained on (about 7–104 °F, load-weighted), so the app warns when a forecast or scenario goes there.
 - **Replay mode:** rewind to any past moment, such as the morning before the July 22, 2026 record, with no look-ahead.
 
 ## Run it on your computer
@@ -60,7 +60,7 @@ With Anaconda: `conda create -n gridwatch python=3.12`, `conda activate gridwatc
 | `best_time_to_charge` | The cleanest hours to charge an EV, based on forecast wind and solar |
 | `backtest` | How accurate each model was in 2026, by month, temperature or hour |
 
-**Model.** A gradient-boosting model (scikit-learn `HistGradientBoostingRegressor`) trained on 2019–2025 hourly ERCOT demand. Its inputs are load-weighted weather for six Texas metros, the calendar, and demand two and seven days earlier. It predicts demand relative to the trailing one-year level, so it keeps up with load growth. Its 80% ranges are calibrated with conformalized quantile regression. Each forecast uses only data available at 10:00 the day before.
+**Model.** A gradient-boosting model (scikit-learn `HistGradientBoostingRegressor`) trained on 2019–2025 hourly ERCOT demand. Its inputs are a load-weighted Texas temperature (ten weather points standing in for ERCOT's eight weather zones, each zone weighted by its share of ERCOT's actual load the year before, from EIA-930 weather-zone data), sunshine, the calendar, and demand two and seven days earlier. It predicts demand relative to the trailing one-year level, so it keeps up with load growth. Its 80% ranges are calibrated with conformalized quantile regression. Each forecast uses only data available at 10:00 the day before.
 
 **Agent.** A smolagents `CodeAgent` running OpenAI's GPT-6.1 Terra (change it with `GRIDWATCH_OPENAI_MODEL`). It writes short Python that calls the tools above, then explains the results.
 
@@ -69,12 +69,12 @@ With Anaconda: `conda create -n gridwatch python=3.12`, `conda activate gridwatc
 | Forecast | Error (MAPE), actual temperatures | Error (MAPE), real day-ahead weather forecasts |
 |---|---|---|
 | ERCOT day-ahead (benchmark) | 1.71% | 1.71% |
-| Gradient boosting (this app) | 2.17% | 2.59% (retrained on forecast weather) |
-| Chronos-2 + temperature (zero-shot foundation model) | 2.43% | 2.70% |
-| Weather regression | 3.05% | 4.17% |
-| Best blend with ERCOT | 1.49% (p < 0.001) | 1.68% (p = 0.20, not significant) |
+| Gradient boosting (this app) | 2.17% | 2.49% (retrained on forecast weather) |
+| Chronos-2 + temperature (zero-shot foundation model) | 2.48% | 2.69% |
+| Weather regression | 3.07% | 3.98% |
+| Best blend with ERCOT | 1.49% (p < 0.001) | 1.67% (p = 0.13, not significant) |
 
-ERCOT's own forecast stays the most accurate. About half of its lead over GridWatch comes from better weather information.
+ERCOT's own forecast stays the most accurate. About two-fifths of its lead over GridWatch comes from better weather information. With real weather forecasts, gradient boosting and Chronos-2 are statistically tied (each better on about half of the days).
 
 ## Files
 

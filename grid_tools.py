@@ -30,11 +30,19 @@ CHARTS.mkdir(exist_ok=True)
 TZ = "America/Chicago"
 BA = "ERCO"
 ORIGIN_HOUR = 10
-CITIES = {  # name: (lat, lon, load weight, roles) — same points as notebook 1
-    "Houston": (29.76, -95.37, 0.33, ()), "Dallas": (32.78, -96.80, 0.30, ()),
-    "San Antonio": (29.42, -98.49, 0.12, ("solar",)), "Austin": (30.27, -97.74, 0.10, ("solar",)),
-    "Midland": (31.99, -102.08, 0.08, ("wind", "solar")), "Corpus Christi": (27.80, -97.40, 0.07, ("wind",)),
-    "Abilene": (32.45, -99.73, 0.00, ("wind", "solar")), "Amarillo": (35.22, -101.83, 0.00, ("wind",)),
+CITIES = {  # name: (lat, lon, renewable-proxy roles) — the weather points of notebook 2
+    "Houston": (29.76, -95.37, ()), "Dallas": (32.78, -96.80, ()),
+    "San Antonio": (29.42, -98.49, ("solar",)), "Austin": (30.27, -97.74, ("solar",)),
+    "Midland": (31.99, -102.08, ("wind", "solar")), "Corpus Christi": (27.80, -97.40, ("wind",)),
+    "Abilene": (32.45, -99.73, ("wind", "solar")), "Amarillo": (35.22, -101.83, ("wind",)),
+    "Wichita Falls": (33.91, -98.49, ()), "Tyler": (32.35, -95.30, ()),
+}
+# Each ERCOT weather zone is represented by one or two points and weighted by its share of ERCOT's actual load
+# the year before (EIA-930 weather-zone data); notebook 2 saves both in models/model_meta.json.
+DEFAULT_ZONE_POINTS = {
+    "Coast": ["Houston"], "North Central": ["Dallas"], "South Central": ["Austin", "San Antonio"],
+    "Southern": ["Corpus Christi"], "Far West": ["Midland"], "West": ["Abilene"],
+    "North": ["Wichita Falls"], "East": ["Tyler"],
 }
 FUEL_NAMES = {"NG": "Natural gas", "COL": "Coal", "NUC": "Nuclear", "WND": "Wind", "SUN": "Solar",
               "WAT": "Hydro", "BAT": "Battery storage", "OTH": "Other", "OIL": "Oil", "UNK": "Unknown"}
@@ -42,6 +50,7 @@ CO2_KG_PER_MWH = {"COL": 1000, "NG": 420, "OIL": 800}   # rough factors, for ran
 
 LAST_CHARTS: list[str] = []      # charts made during the latest agent/dashboard call
 STATE: dict = {}                 # loaded data, models and the current "now"
+_ZONES: dict = {}                # zone points and weights from models/model_meta.json
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -206,12 +215,35 @@ def _weather_from_locations(js):
     w = pd.concat(frames)
     w["t"] = pd.to_datetime(w["time"], utc=True)
     temp = w.pivot_table(index="t", columns="city", values="temperature_2m")
-    wts = pd.Series({c: v[2] for c, v in CITIES.items() if v[2] > 0})
-    tw = temp[wts.index]
-    out = pd.DataFrame({"temp_f": tw.mul(wts, axis=1).sum(axis=1, min_count=1) / tw.notna().mul(wts, axis=1).sum(axis=1)})
-    out["wind_mph"] = w[w["city"].isin([c for c, v in CITIES.items() if "wind" in v[3]])].groupby("t")["wind_speed_100m"].mean()
-    out["solar_wm2"] = w[w["city"].isin([c for c, v in CITIES.items() if "solar" in v[3]])].groupby("t")["shortwave_radiation"].mean()
+    out = pd.DataFrame({"temp_f": zone_weighted_temp(temp)})
+    out["wind_mph"] = w[w["city"].isin([c for c, v in CITIES.items() if "wind" in v[2]])].groupby("t")["wind_speed_100m"].mean()
+    out["solar_wm2"] = w[w["city"].isin([c for c, v in CITIES.items() if "solar" in v[2]])].groupby("t")["shortwave_radiation"].mean()
     return out
+
+
+def _zone_weights() -> tuple[dict, dict]:
+    """Weather points per ERCOT zone and each forecast year's zone weights, as saved by notebook 2."""
+    S = _ZONES
+    if not S:
+        meta = json.loads((MODELS / "model_meta.json").read_text())
+        S["points"] = meta.get("zone_points", DEFAULT_ZONE_POINTS)
+        S["by_year"] = {int(y): w for y, w in meta["zone_weights"].items()}
+    return S["points"], S["by_year"]
+
+
+def zone_weighted_temp(temp_by_city: pd.DataFrame) -> pd.Series:
+    """One Texas temperature, blended exactly as in notebook 2: each zone's point(s) averaged, zones weighted
+    by their share of ERCOT's load in the previous year (the latest saved year for later dates)."""
+    points, by_year = _zone_weights()
+    zones = list(points)
+    zt = pd.DataFrame({z: temp_by_city.reindex(columns=points[z]).mean(axis=1) for z in zones})
+    latest = max(by_year)
+    years = temp_by_city.index.tz_convert(TZ).year
+    W = np.array([[by_year.get(int(y), by_year[latest])[z] for z in zones] for y in years], dtype=float)
+    W = np.where(zt.notna().to_numpy(), W, 0.0)
+    den = W.sum(axis=1)
+    val = np.nansum(zt.to_numpy() * W, axis=1) / np.where(den > 0, den, 1)
+    return pd.Series(np.where(den > 0, val, np.nan), index=temp_by_city.index)
 
 
 def _ensure():
