@@ -24,6 +24,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 
+try:
+    from . import texas_zones as tzones          # imported as part of a package
+except ImportError:
+    import texas_zones as tzones                 # app.py runs from this folder
+
 PROJECT = Path(os.environ.get("GRIDWATCH_DIR", Path(__file__).resolve().parent))
 DATA, MODELS, RESULTS, CHARTS = PROJECT / "data", PROJECT / "models", PROJECT / "results", PROJECT / "charts"
 CHARTS.mkdir(exist_ok=True)
@@ -863,3 +868,169 @@ def demand_history(start_year: int = 2015, end_year: int = 0) -> str:
     if notes:
         lines.append("Note: " + "; ".join(notes) + ".")
     return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------- weather zones
+ZONE_SHARE_DAYS = 28
+ZONE_COLORS = {"Coast": "#2166ac", "North Central": "#b2182b", "South Central": "#e08214", "Southern": "#1b7837",
+               "Far West": "#8c510a", "West": "#762a83", "North": "#4d4d4d", "East": "#35978f"}
+
+
+def _fetch_zone_load(start_utc, end_utc) -> pd.DataFrame:
+    """Hourly load (MW) of ERCOT's eight weather zones from EIA-930 (route region-sub-ba-data), UTC index."""
+    key = _eia_key()
+    if not key:
+        raise RuntimeError("no EIA key")
+    rows, offset = [], 0
+    while True:
+        params = [("api_key", key), ("frequency", "hourly"), ("data[0]", "value"), ("facets[parent][]", BA),
+                  ("start", pd.Timestamp(start_utc).strftime("%Y-%m-%dT%H")),
+                  ("end", pd.Timestamp(end_utc).strftime("%Y-%m-%dT%H")),
+                  ("sort[0][column]", "period"), ("sort[0][direction]", "asc"),
+                  ("sort[1][column]", "subba"), ("sort[1][direction]", "asc"), ("offset", offset), ("length", 5000)]
+        resp = _get_json("https://api.eia.gov/v2/electricity/rto/region-sub-ba-data/data/", params)["response"]
+        rows += resp.get("data", [])
+        offset += 5000
+        if not resp.get("data") or offset >= int(resp.get("total", 0)):
+            break
+    if not rows:
+        raise RuntimeError("EIA returned no weather-zone data")
+    df = pd.DataFrame(rows)
+    df["t"] = pd.to_datetime(df["period"], format="%Y-%m-%dT%H", utc=True)
+    df["value"] = pd.to_numeric(df["value"], errors="coerce")
+    df["zone"] = df["subba"].map(tzones.EIA_SUBBA)
+    return df.dropna(subset=["zone"]).pivot_table(index="t", columns="zone", values="value", aggfunc="sum")
+
+
+def _zone_shares() -> dict:
+    """Each zone's share of ERCOT load by local hour and weekday/weekend over the last 28 days (EIA weather-zone
+    data); without live data, each zone's share of the previous year's load (saved by notebook 2)."""
+    S = _ensure()
+    now = S["now"]
+    cached = S.get("zone_shares")
+    if cached and cached["now"] == now:
+        return cached
+    try:
+        load = _fetch_zone_load(now - pd.Timedelta(days=ZONE_SHARE_DAYS), now).reindex(columns=tzones.ZONES)
+        full = load.dropna()
+        full = full[(full > 0).all(axis=1)]
+        if len(full) < 24 * 7:
+            raise RuntimeError(f"only {len(full)} complete hours of zone data")
+        share = full.div(full.sum(axis=1), axis=0)
+        loc = share.index.tz_convert(TZ)
+        by_hour = share.groupby([np.asarray(loc.dayofweek >= 5), np.asarray(loc.hour)]).mean()
+        first, last = full.index.min().tz_convert(TZ), full.index.max().tz_convert(TZ)
+        out = {"now": now, "by_hour": by_hour, "recent": load,
+               "source": f"EIA weather-zone data, {first:%b %d}–{last:%b %d %H:00} CT, by hour and weekday/weekend"}
+    except Exception as e:
+        _, by_year = _zone_weights()
+        year = pd.Timestamp(now).tz_convert(TZ).year
+        use = year if year in by_year else max(by_year)
+        out = {"now": now, "flat": by_year[use], "recent": None,
+               "source": f"each zone's share of ERCOT load in {use - 1}, the same every hour; "
+                         f"live zone data unavailable: {str(e)[:80]}"}
+    S["zone_shares"] = out
+    return out
+
+
+def _share_series(index_utc, shares: dict, zone: str) -> np.ndarray:
+    if "by_hour" in shares:
+        loc = index_utc.tz_convert(TZ)
+        keys = pd.MultiIndex.from_arrays([np.asarray(loc.dayofweek >= 5), np.asarray(loc.hour)])
+        col = shares["by_hour"][zone]
+        s = col.reindex(keys).to_numpy(dtype=float)
+        return np.where(np.isnan(s), float(col.mean()), s)
+    return np.full(len(index_utc), float(shares["flat"][zone]))
+
+
+def _place_text(r: dict) -> str:
+    zone = r.get("zone")
+    if r["kind"] == "zone":
+        return (f"ERCOT's {zone} weather zone ({tzones.ZONE_AREA[zone]}; counties include "
+                f"{', '.join(tzones.counties_in(zone, 6))}).")
+    where = f"{r['name']} is in {r['county']} County" if r["kind"] == "city" else f"{r['county']} County"
+    text = f"{where}, which is in ERCOT's {zone} weather zone ({tzones.ZONE_AREA[zone]})." if r["kind"] == "city" \
+        else f"{where} is in ERCOT's {zone} weather zone ({tzones.ZONE_AREA[zone]})."
+    if r.get("matched_from"):
+        text = f"(Read '{r['matched_from']}' as {r['name']}.) " + text
+    if r.get("border"):
+        text += (" It sits on a zone edge or is only partly on the ERCOT grid, so some of it may belong to a "
+                 "neighbouring zone or another grid.")
+    return text + (" The forecast below is for the whole zone: there is no public hourly data for single counties.")
+
+
+def zone_forecast(place: str = "all", days_ahead: int = 1) -> str:
+    """Demand forecast for an ERCOT weather zone, found from a zone, county or city name ('all' = every zone):
+    GridWatch's Texas forecast times the zone's recent share of ERCOT load at that hour."""
+    r = tzones.resolve(place)
+    if r["kind"] == "unknown":
+        return (f"I couldn't match '{place}' to an ERCOT weather zone, a Texas county or a larger Texas city. "
+                f"Zones: {', '.join(tzones.ZONES)}. Try a county name such as 'Travis County', or 'all'.")
+    if r["kind"] != "all" and r["zone"] is None:
+        name = r["name"] if r["kind"] == "city" else f"{r['county']} County"
+        extra = f" ({r['county']} County)" if r["kind"] == "city" else ""
+        part = " Parts of it may still be on the ERCOT grid." if r.get("border") else ""
+        return (f"{name}{extra} is served by {r['outside']}, so GridWatch has no forecast for it: GridWatch only "
+                f"covers the ERCOT grid.{part}")
+    days_ahead = int(max(1, min(days_ahead, 7)))
+    S = _ensure()
+    now = S["now"]
+    start = now + pd.Timedelta(hours=1)
+    end = (_now_local().normalize() + pd.Timedelta(days=days_ahead + 1) - pd.Timedelta(hours=1)).tz_convert("UTC")
+    fc = forecast_frame(start, end)
+    fc = fc[fc["temp_f"].notna()]
+    shares = _zone_shares()
+    method = (f"Method: GridWatch's Texas forecast × the zone's share of ERCOT load at that hour ({shares['source']}). "
+              "This is an estimate: GridWatch has no separate model for each zone, and the 80% range only carries "
+              "the statewide forecast's uncertainty, so the zone's true range is wider. County-to-zone matches are "
+              "approximate: ERCOT assigns customers to zones by ZIP code.")
+    head = f"Forecast made with data up to {_now_local():%a %b %d %H:%M} CT ({S['status']})."
+
+    if r["kind"] == "all":
+        rows, fig = {}, None
+        fig, ax = plt.subplots(figsize=(10, 4.5))
+        for z in tzones.ZONES:
+            sh = _share_series(fc.index, shares, z)
+            p50 = fc["p50"].to_numpy() * sh
+            i = int(np.argmax(p50))
+            rows[z] = {"peak GW": p50[i] / 1000, "peak time": f"{fc['local_time'].iloc[i]:%a %H:00}",
+                       "average GW": p50.mean() / 1000, "share of Texas %": sh.mean() * 100,
+                       "main cities": tzones.ZONE_AREA[z]}
+            ax.plot(fc["local_time"], p50 / 1000, lw=1.8, color=ZONE_COLORS[z], label=z)
+        ax.set_ylabel("GW"); ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1))
+        _style(ax, f"Estimated demand by ERCOT weather zone, next {days_ahead} day(s)", timeaxis=True)
+        _save_chart(fig, "zones")
+        t = pd.DataFrame.from_dict(rows, orient="index").sort_values("peak GW", ascending=False)
+        t.index.name = "weather zone"
+        return (f"{head}\nEstimated demand in each of ERCOT's eight weather zones over the next {days_ahead} day(s):\n"
+                + _md_table(t) + "\n" + method + extreme_weather_note(fc) + "\nChart saved.")
+
+    zone = r["zone"]
+    sh = _share_series(fc.index, shares, zone)
+    z = pd.DataFrame({"p10": fc["p10"] * sh, "p50": fc["p50"] * sh, "p90": fc["p90"] * sh, "share": sh,
+                      "local_time": fc["local_time"], "temp_f": fc["temp_f"]}, index=fc.index)
+    fig, ax = plt.subplots(figsize=(10, 4))
+    recent = shares.get("recent")
+    if recent is not None and zone in recent:
+        past = recent[zone].loc[now - pd.Timedelta(days=2): now].dropna()
+        if len(past):
+            ax.plot(past.index.tz_convert(TZ).tz_localize(None), past / 1000, color="black", lw=2,
+                    label="Actual zone load (last 48 h)")
+    ax.plot(z["local_time"], z["p50"] / 1000, color=ZONE_COLORS[zone], lw=2, label=f"{zone} estimate")
+    ax.fill_between(z["local_time"], z["p10"] / 1000, z["p90"] / 1000, color=ZONE_COLORS[zone], alpha=0.2,
+                    label="80% range (statewide uncertainty only)")
+    ax.set_ylabel("GW"); ax.legend(frameon=False, fontsize=8)
+    _style(ax, f"{zone} weather zone demand estimate, next {days_ahead} day(s)", timeaxis=True)
+    _save_chart(fig, f"zone_{zone.replace(' ', '_').lower()}")
+    daily = z.groupby(z["local_time"].dt.date).agg(
+        peak_GW=("p50", lambda x: x.max() / 1000),
+        peak_hour=("p50", lambda x: z.loc[x.idxmax(), "local_time"].hour),
+        low_GW=("p50", lambda x: x.min() / 1000),
+        peak_range_GW=("p90", lambda x: x.max() / 1000),
+        share_of_Texas_pct=("share", lambda x: x.mean() * 100))
+    daily.index.name = "date"
+    daily["peak_hour"] = daily["peak_hour"].astype(int).map(lambda x: f"{x:02d}:00")
+    return (f"{head}\n{_place_text(r)}\n" + _md_table(daily)
+            + "\n(peak_range_GW = upper end of the 80% range; share_of_Texas_pct = the zone's average share of ERCOT "
+              "load over the day.)\n" + method + extreme_weather_note(fc) + "\nChart saved.")
+

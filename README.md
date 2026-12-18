@@ -8,7 +8,7 @@ The project forecasts tomorrow's hourly electricity demand on the Texas grid (ER
 - **Chronos-2:** Amazon's pretrained AI forecasting model, used zero-shot
 - **ERCOT:** the grid operator's own published day-ahead forecast, the professional benchmark
 
-This repository holds **GridWatch ⚡**, the app built from the project. You ask questions about the Texas grid in plain English, and an AI agent (Hugging Face smolagents with an OpenAI model) answers by calling ten tested forecasting and analysis tools, so every number comes from a model rather than from the language model. The app runs on your own computer.
+This repository holds **GridWatch ⚡**, the app built from the project. You ask questions about the Texas grid in plain English, and an AI agent (Hugging Face smolagents with an OpenAI model) answers by calling eleven tested forecasting and analysis tools, so every number comes from a model rather than from the language model. The app runs on your own computer.
 
 ## What it does
 
@@ -60,6 +60,7 @@ With Anaconda: `conda create -n gridwatch python=3.12`, `conda activate gridwatc
 | `best_time_to_charge` | The cleanest hours to charge an EV, based on forecast wind and solar |
 | `backtest` | How accurate each model was in 2026, by month, temperature or hour |
 | `demand_history` | Electricity use by year since July 2015: total TWh, average and peak GW, growth over the year before |
+| `zone_forecast` | Estimated demand in a weather zone, county or city (or all eight zones): the Texas forecast split by each zone's recent share of load |
 
 **Model.** A gradient-boosting model (scikit-learn `HistGradientBoostingRegressor`) trained on 2019–2025 hourly ERCOT demand. Its inputs are a load-weighted Texas temperature (ten weather points standing in for ERCOT's eight weather zones, each zone weighted by its share of ERCOT's actual load the year before, from EIA-930 weather-zone data), sunshine, the calendar, and demand two and seven days earlier. It predicts demand relative to the trailing one-year level, so it keeps up with load growth. Its 80% ranges are calibrated with conformalized quantile regression. Each forecast uses only data available at 10:00 the day before.
 
@@ -82,6 +83,7 @@ ERCOT's own forecast stays the most accurate. Better weather information explain
 ```
 app.py                 agent, tools for the agent, Gradio interface
 grid_tools.py          data loading, live EIA/Open-Meteo refresh, forecasting tools, charts
+texas_zones.py         Texas counties and cities -> ERCOT weather zones (approximate; ERCOT maps by ZIP code)
 ABOUT.md               the About tab
 data/                  hourly ERCOT demand, forecast, generation and weather, 2019-2026
 models/                trained gradient-boosting models (scikit-learn 1.6.1)

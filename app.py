@@ -167,8 +167,22 @@ if HAVE_SMOLAGENTS:
         """
         return gt.demand_history(start_year, end_year)
 
+    @tool
+    def zone_forecast(place: str, days_ahead: int) -> str:
+        """Demand forecast for one of ERCOT's eight weather zones (Coast, East, Far West, North, North Central,
+        South Central, Southern, West), or for all of them. Accepts a zone, a Texas county (e.g. 'Travis County')
+        or a larger Texas city (e.g. 'Lubbock'): it says which weather zone the county is in, or that it is
+        outside ERCOT. The zone forecast is an estimate: GridWatch's Texas forecast times the zone's recent share
+        of ERCOT load at each hour. Use it for any question about a region, county or city.
+
+        Args:
+            place: a weather zone, Texas county or city, or 'all' for every zone.
+            days_ahead: days to forecast, 1-7.
+        """
+        return gt.zone_forecast(place, days_ahead)
+
     AGENT_TOOLS = [grid_status, ercot_forecast, forecast_demand, beat_the_operator, heatwave_scenario, peak_risk,
-                   generation_mix, best_time_to_charge, backtest, demand_history]
+                   generation_mix, best_time_to_charge, backtest, demand_history, zone_forecast]
 
 INSTRUCTIONS = (
     "You are GridWatch, an assistant for the Texas (ERCOT) electricity grid. Always answer by calling the tools; "
@@ -179,7 +193,7 @@ INSTRUCTIONS = (
     "AVAILABLE or MISSING, then call forecast_demand with the same days and hours, and say clearly which numbers "
     "are ERCOT's and which are GridWatch's own forecast. If the user asks for GridWatch's forecast or its range, "
     "call forecast_demand directly. For particular hours, pass hour_from and hour_to (Texas local time) and quote "
-    "the hourly rows, not the daily peak. For past demand, annual usage or growth by year, call demand_history. If a tool's output contains an EXTREME WEATHER WARNING or CAUTION, "
+    "the hourly rows, not the daily peak. For past demand, annual usage or growth by year, call demand_history. For a region, county or city of Texas, call zone_forecast; say which weather zone the place is in, that the numbers are for the whole zone, and that they are an estimate (Texas forecast times the zone's share of load). If a tool's output contains an EXTREME WEATHER WARNING or CAUTION, "
     "always tell the user in plain words that the temperatures are beyond (or at the edge of) what GridWatch was "
     "trained on and that its forecast is probably too low there. "
     "The final answer is a short string: start with a direct one-sentence answer "
@@ -407,6 +421,9 @@ with gr.Blocks(title="GridWatch — Texas grid AI") as demo:
                     mt = gr.Slider(-100, 105, value=-100, step=1, label="Min temperature °F (-100 = all)")
                     hf = gr.Slider(0, 23, value=0, step=1, label="From hour"); ht = gr.Slider(0, 23, value=23, step=1, label="To hour")
                     b7 = gr.Button("Score models")
+                with gr.Accordion("Weather zone or county", open=False):
+                    zp = gr.Textbox(value="all", label="Zone, county or city (all = every zone)")
+                    d8 = gr.Slider(1, 7, value=1, step=1, label="Days ahead"); b8 = gr.Button("Forecast zone")
             with gr.Column(scale=2):
                 out_md = gr.Markdown()
                 out_img = gr.Image(label="Chart", type="filepath")
@@ -417,6 +434,7 @@ with gr.Blocks(title="GridWatch — Texas grid AI") as demo:
         b5.click(lambda x: run_tool(gt.generation_mix, x), hh, [out_md, out_img])
         b6.click(lambda a, b: run_tool(gt.best_time_to_charge, a, b), [hn, hw], [out_md, out_img])
         b7.click(lambda a, b, c, d: run_tool(gt.backtest, a, b, c, d), [mo, mt, hf, ht], [out_md, out_img])
+        b8.click(lambda p, d: run_tool(gt.zone_forecast, p, d), [zp, d8], [out_md, out_img])
 
     with gr.Tab("About"):
         gr.Markdown(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ABOUT.md"), encoding="utf-8").read()

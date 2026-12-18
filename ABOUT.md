@@ -30,6 +30,7 @@ These model scores use observed temperatures. With the weather forecasts that re
 | `best_time_to_charge` | Cleanest hours for EV charging |
 | `backtest` | Model accuracy on the 2026 test, filtered by month, temperature or hour |
 | `demand_history` | Electricity use by year since July 2015: total TWh, average and peak GW, growth over the year before |
+| `zone_forecast` | Estimated demand for one of ERCOT's eight weather zones, or all of them. Accepts a zone, a Texas county or a city and says which zone it is in (or that it is outside ERCOT). Estimate = GridWatch's Texas forecast × the zone's share of ERCOT load at that hour over the last 28 days (EIA weather-zone data). County-to-zone matches are approximate: ERCOT assigns customers by ZIP code. |
 
 **Data:** U.S. EIA Hourly Electric Grid Monitor (Form EIA-930) via the EIA API; Open-Meteo historical and forecast weather.
 
